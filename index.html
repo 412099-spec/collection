@@ -10,14 +10,13 @@
         body { font-family: 'Noto Sans TC', sans-serif; }
         .sidebar-item:hover { background-color: #2563eb; color: white; }
         .sidebar-item.active { background-color: #2563eb; color: white; }
-        .loading-overlay { display: flex; }
         [v-cloak] { display: none; }
     </style>
 </head>
 <body class="bg-gray-50 text-gray-900">
 
 <div id="app" v-cloak class="min-h-screen flex">
-    <!-- 1. 登入介面 (未登入時顯示) -->
+    <!-- 1. 登入介面 -->
     <div v-if="!user" class="w-full min-h-screen flex flex-col items-center justify-center bg-white p-6">
         <div class="w-16 h-16 bg-blue-600 rounded-2xl flex items-center justify-center mb-6 shadow-xl shadow-blue-100">
             <span class="text-white text-2xl font-black">M</span>
@@ -32,9 +31,8 @@
         </button>
     </div>
 
-    <!-- 2. 主程式介面 (登入後顯示) -->
+    <!-- 2. 主程式介面 -->
     <template v-else>
-        <!-- 側邊欄 -->
         <aside class="w-64 h-screen bg-white border-r border-gray-200 flex flex-col fixed left-0 top-0 z-20">
             <div class="p-8">
                 <h1 class="text-2xl font-black tracking-tighter flex items-center gap-2 text-blue-900">
@@ -63,9 +61,7 @@
             </div>
         </aside>
 
-        <!-- 主內容區 -->
         <main class="ml-64 flex-1 bg-white min-h-screen">
-            <!-- 數據看板 -->
             <div class="p-10 pb-0">
                 <div class="grid grid-cols-3 gap-6 bg-blue-600 p-8 rounded-[2.5rem] shadow-2xl shadow-blue-100 text-white relative overflow-hidden">
                     <div class="text-center border-r border-white/20">
@@ -89,7 +85,6 @@
             </div>
 
             <section class="p-10">
-                <!-- 分頁切換邏輯 -->
                 <div v-if="activeTab === 'dashboard'">
                     <div class="flex justify-between items-center mb-10">
                         <div>
@@ -175,7 +170,7 @@
                         <div class="relative border-2 border-dashed border-gray-200 rounded-2xl p-4 flex flex-col items-center justify-center">
                             <img v-if="newItem.imgBase64" :src="newItem.imgBase64" class="h-32 rounded-lg mb-2">
                             <i v-else class="fa-solid fa-cloud-arrow-up text-3xl text-gray-300 mb-2"></i>
-                            <input type="file" @change="onFileChange" class="absolute inset-0 opacity-0 cursor-pointer">
+                            <input type="file" @change="onFileChange" class="absolute inset-0 opacity-0 cursor-pointer" accept="image/*">
                             <p class="text-xs text-gray-400 font-bold">點擊上傳圖片</p>
                         </div>
                     </div>
@@ -204,8 +199,17 @@
     import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut } from 'firebase/auth';
     import { getFirestore, collection, addDoc, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
 
-    // 取得配置並啟動
-    google.script.run.withSuccessHandler((config) => {
+    // 備份配置 (用於本地環境預覽)
+    const fallbackConfig = {
+        apiKey: "AIzaSyD-kyQ_h6EoqjPIpZOahMxLH_HhF_V-Rr4",
+        authDomain: "collection-f9493.firebaseapp.com",
+        projectId: "collection-f9493",
+        storageBucket: "collection-f9493.firebasestorage.app",
+        messagingSenderId: "81740592160",
+        appId: "1:81740592160:web:5f4d94c4065cd9df1a7845"
+    };
+
+    const startApp = (config) => {
         const app = initializeApp(config);
         const auth = getAuth(app);
         const db = getFirestore(app);
@@ -256,6 +260,7 @@
                 },
                 onFileChange(e) {
                     const file = e.target.files[0];
+                    if (!file) return;
                     const reader = new FileReader();
                     reader.onload = (ev) => this.newItem.imgBase64 = ev.target.result;
                     reader.readAsDataURL(file);
@@ -276,7 +281,15 @@
                 }
             }
         }).mount('#app');
-    }).getFirebaseConfig();
+    };
+
+    // 檢查是否在 Google Apps Script 環境執行
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run.withSuccessHandler(startApp).getFirebaseConfig();
+    } else {
+        console.warn("Running in local environment. Using fallback config.");
+        startApp(fallbackConfig);
+    }
 </script>
 </body>
 </html>
