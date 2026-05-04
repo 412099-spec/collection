@@ -1,0 +1,439 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { initializeApp } from 'firebase/app';
+import { 
+  getAuth, 
+  signInWithPopup, 
+  GoogleAuthProvider, 
+  onAuthStateChanged, 
+  signOut,
+  signInAnonymously
+} from 'firebase/auth';
+import { 
+  getFirestore, 
+  collection, 
+  addDoc, 
+  onSnapshot, 
+  deleteDoc, 
+  doc, 
+  query 
+} from 'firebase/firestore';
+import { 
+  LayoutDashboard, 
+  Library, 
+  Heart, 
+  BarChart3, 
+  Plus, 
+  Trash2, 
+  DollarSign, 
+  Tag, 
+  ChevronRight,
+  Star,
+  TrendingUp,
+  X,
+  Image as ImageIcon,
+  LogOut,
+  LogIn
+} from 'lucide-react';
+
+// --- Firebase 配置 ---
+const firebaseConfig = {
+  apiKey: "AIzaSyD-kyQ_h6EoqjPIpZOahMxLH_HhF_V-Rr4",
+  authDomain: "collection-f9493.firebaseapp.com",
+  projectId: "collection-f9493",
+  storageBucket: "collection-f9493.firebasestorage.app",
+  messagingSenderId: "81740592160",
+  appId: "1:81740592160:web:5f4d94c4065cd9df1a7845"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const provider = new GoogleAuthProvider();
+const APP_ID = 'default-app-id';
+
+const App = () => {
+  const [user, setUser] = useState(null);
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [collections, setCollections] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // 表單狀態
+  const [newItem, setNewItem] = useState({ name: '', category: '', price: '', rating: 5, imgBase64: '' });
+
+  // 1. 處理身份驗證 (Rule 3)
+  useEffect(() => {
+    const initAuth = async () => {
+      // 如果沒有初始 Token 則嘗試匿名登入，否則等待 Google 登入
+      onAuthStateChanged(auth, (currentUser) => {
+        setUser(currentUser);
+        setLoading(false);
+      });
+    };
+    initAuth();
+  }, []);
+
+  // 2. 監聽 Firestore 資料 (Rule 1 & 2)
+  useEffect(() => {
+    if (!user) return;
+
+    // 使用私有路徑: /artifacts/{appId}/users/{userId}/collections
+    const colRef = collection(db, 'artifacts', APP_ID, 'users', user.uid, 'collections');
+    
+    const unsubscribe = onSnapshot(colRef, (snapshot) => {
+      const data = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      setCollections(data);
+    }, (error) => {
+      console.error("Firestore Error:", error);
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+
+  // 圖片轉 Base64 處理
+  const handleImageChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setNewItem(prev => ({ ...prev, imgBase64: reader.result }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // 登入登出邏輯
+  const handleGoogleLogin = async () => {
+    try {
+      await signInWithPopup(auth, provider);
+    } catch (error) {
+      console.error("Login Failed:", error);
+    }
+  };
+
+  const handleLogout = () => signOut(auth);
+
+  // 新增收藏至 Firestore
+  const handleAddCollection = async (e) => {
+    e.preventDefault();
+    if (!user || !newItem.name || !newItem.category || !newItem.price) return;
+
+    try {
+      const colRef = collection(db, 'artifacts', APP_ID, 'users', user.uid, 'collections');
+      await addDoc(colRef, {
+        name: newItem.name,
+        category: newItem.category,
+        price: Number(newItem.price),
+        rating: Number(newItem.rating),
+        img: newItem.imgBase64 || 'https://via.placeholder.com/400x300?text=No+Image',
+        date: new Date().toISOString().split('T')[0],
+        createdAt: Date.now()
+      });
+
+      setNewItem({ name: '', category: '', price: '', rating: 5, imgBase64: '' });
+      setIsModalOpen(false);
+    } catch (error) {
+      console.error("Add Doc Error:", error);
+    }
+  };
+
+  const deleteCollection = async (docId) => {
+    if (!user) return;
+    try {
+      await deleteDoc(doc(db, 'artifacts', APP_ID, 'users', user.uid, 'collections', docId));
+    } catch (error) {
+      console.error("Delete Error:", error);
+    }
+  };
+
+  // 計算統計數據
+  const totalValue = useMemo(() => collections.reduce((sum, item) => sum + Number(item.price), 0), [collections]);
+  const avgRating = useMemo(() => {
+    if (collections.length === 0) return 0;
+    return (collections.reduce((acc, item) => acc + item.rating, 0) / collections.length).toFixed(1);
+  }, [collections]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-blue-50">
+        <div className="animate-spin rounded-full h-12 w-12 border-4 border-blue-600 border-t-transparent"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-white p-6">
+        <div className="w-16 h-16 bg-blue-600 rounded-2xl flex items-center justify-center mb-6 shadow-xl shadow-blue-100">
+          <span className="text-white text-2xl font-black">M</span>
+        </div>
+        <h1 className="text-4xl font-black text-blue-900 mb-2">珍藏大師</h1>
+        <p className="text-gray-400 mb-8 font-medium text-center max-w-sm">
+          請登入您的 Google 帳號以開始管理您的私人收藏
+        </p>
+        <button 
+          onClick={handleGoogleLogin}
+          className="flex items-center gap-3 bg-white border-2 border-gray-100 px-8 py-4 rounded-2xl font-bold text-gray-700 hover:border-blue-600 hover:bg-blue-50 transition-all shadow-sm"
+        >
+          <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" className="w-6 h-6" alt="google" />
+          使用 Google 帳號登入
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50 text-gray-900 flex font-sans">
+      {/* 側邊欄 */}
+      <aside className="w-64 h-screen bg-white border-r border-gray-200 flex flex-col fixed left-0 top-0 z-20">
+        <div className="p-8">
+          <h1 className="text-2xl font-black tracking-tighter flex items-center gap-2 text-blue-900">
+            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center">
+              <span className="text-white text-xs font-serif">M</span>
+            </div>
+            珍藏大師
+          </h1>
+        </div>
+        <nav className="flex-1 px-4 space-y-1">
+          {[
+            { id: 'dashboard', icon: <LayoutDashboard size={20} />, label: '控制面板' },
+            { id: 'my-collections', icon: <Library size={20} />, label: '我的收藏' },
+            { id: 'analysis', icon: <BarChart3 size={20} />, label: '價值分析' },
+          ].map(item => (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 group ${
+                activeTab === item.id 
+                  ? 'bg-blue-600 text-white shadow-lg' 
+                  : 'text-gray-500 hover:bg-blue-50 hover:text-blue-600'
+              }`}
+            >
+              {item.icon}
+              <span className="font-bold">{item.label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="p-6 border-t border-gray-100">
+          <div className="flex items-center gap-3 mb-4">
+            <img src={user.photoURL} alt="avatar" className="w-10 h-10 rounded-full border border-gray-200" />
+            <div className="overflow-hidden">
+              <p className="text-sm font-bold truncate">{user.displayName}</p>
+              <p className="text-[10px] text-gray-400 truncate">{user.email}</p>
+            </div>
+          </div>
+          <button 
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 text-xs font-bold text-red-500 hover:bg-red-50 py-2 rounded-lg transition-colors"
+          >
+            <LogOut size={14} /> 登出系統
+          </button>
+        </div>
+      </aside>
+      
+      <main className="ml-64 flex-1 bg-white min-h-screen">
+        {/* 中央數據面板 */}
+        <div className="p-10 pb-0">
+          <div className="grid grid-cols-3 gap-6 bg-blue-600 p-8 rounded-[2.5rem] shadow-2xl shadow-blue-100 text-white relative overflow-hidden">
+            <div className="text-center border-r border-white/20">
+              <p className="text-xs font-bold text-blue-100 uppercase tracking-widest mb-2">物件總數</p>
+              <div className="flex items-center justify-center gap-2">
+                <span className="text-4xl font-black text-white">{collections.length}</span>
+              </div>
+            </div>
+            <div className="text-center border-r border-white/20">
+              <p className="text-xs font-bold text-blue-100 uppercase tracking-widest mb-2">總資產價值</p>
+              <p className="text-5xl font-black tracking-tighter">
+                <span className="text-2xl mr-1 opacity-70">$</span>{totalValue.toLocaleString()}
+              </p>
+            </div>
+            <div className="text-center">
+              <p className="text-xs font-bold text-blue-100 uppercase tracking-widest mb-2">平均評分</p>
+              <div className="flex items-center justify-center gap-2">
+                <span className="text-4xl font-black text-amber-300">{avgRating}</span>
+                <Star size={24} className="text-amber-300 fill-amber-300" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <section className="p-10">
+          {activeTab === 'dashboard' && (
+            <div className="max-w-6xl animate-in fade-in slide-in-from-bottom-4 duration-500">
+              <div className="flex justify-between items-center mb-10">
+                <div>
+                  <h2 className="text-3xl font-black text-blue-900">歡迎回來，{user.displayName}</h2>
+                  <p className="text-gray-400 font-medium">查看您的私人雲端收藏動態。</p>
+                </div>
+                <button 
+                  onClick={() => setIsModalOpen(true)}
+                  className="bg-blue-600 text-white px-8 py-4 rounded-2xl font-bold flex items-center gap-3 hover:bg-blue-700 transition-all shadow-xl shadow-blue-100"
+                >
+                  <Plus size={24} /> 建立新收藏
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                {collections.slice(-3).reverse().map(item => (
+                  <div key={item.id} className="bg-white rounded-3xl border border-gray-100 shadow-xl shadow-gray-100/50 overflow-hidden group">
+                    <div className="h-48 overflow-hidden relative">
+                      <img src={item.img} alt={item.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
+                      <div className="absolute top-4 right-4 bg-white/90 backdrop-blur px-3 py-1 rounded-full shadow-sm text-xs font-bold text-blue-600">
+                        {item.category}
+                      </div>
+                    </div>
+                    <div className="p-6">
+                      <h4 className="font-black text-lg mb-1">{item.name}</h4>
+                      <div className="flex justify-between items-center">
+                        <span className="text-blue-600 font-black">${item.price.toLocaleString()}</span>
+                        <div className="flex gap-0.5">
+                          {[...Array(item.rating)].map((_, i) => <Star key={i} size={12} className="fill-amber-400 text-amber-400" />)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {collections.length === 0 && (
+                  <div className="lg:col-span-3 border-2 border-dashed border-gray-200 rounded-[2.5rem] p-20 flex flex-col items-center justify-center text-gray-400">
+                    <ImageIcon size={48} className="mb-4 opacity-20" />
+                    <p className="font-bold">目前尚無收藏，開始點擊右上方按鈕新增吧！</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'my-collections' && (
+            <div className="animate-in fade-in duration-500">
+              <h2 className="text-3xl font-black text-blue-900 mb-8">我的雲端收藏庫</h2>
+              <div className="grid grid-cols-1 gap-4">
+                {collections.map(item => (
+                  <div key={item.id} className="flex items-center gap-6 p-4 bg-white border border-gray-100 rounded-3xl hover:shadow-xl transition-all group">
+                    <div className="w-24 h-24 rounded-2xl overflow-hidden bg-gray-100 shrink-0">
+                      <img src={item.img} alt={item.name} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="flex-1">
+                      <h4 className="font-bold text-lg mb-1">{item.name}</h4>
+                      <div className="flex gap-0.5">
+                        {[...Array(5)].map((_, i) => (
+                          <Star key={i} size={14} className={`${i < item.rating ? 'fill-amber-400 text-amber-400' : 'text-gray-200'}`} />
+                        ))}
+                      </div>
+                    </div>
+                    <div className="text-right px-6 border-r border-gray-100">
+                      <p className="text-xs text-gray-400 font-bold mb-1">類別</p>
+                      <p className="font-bold text-blue-600">{item.category}</p>
+                    </div>
+                    <div className="text-right px-6">
+                      <p className="text-xs text-gray-400 font-bold mb-1">價值估算</p>
+                      <p className="text-xl font-black text-blue-900">${item.price.toLocaleString()}</p>
+                    </div>
+                    <button onClick={() => deleteCollection(item.id)} className="p-4 text-gray-300 hover:text-red-500 transition-colors">
+                      <Trash2 size={20} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'analysis' && (
+            <div className="animate-in fade-in duration-500 max-w-6xl">
+              <h2 className="text-3xl font-black text-blue-900 mb-8">價值分析</h2>
+              <div className="bg-white p-10 rounded-[2.5rem] border border-gray-100 shadow-xl">
+                 {/* 這裡可以放入之前的折線圖邏輯 */}
+                 <p className="text-gray-400 font-bold text-center py-20">Firestore 資料分析準備中...</p>
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* 彈窗式表單 (新增 Base64 上傳) */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-blue-900/60 backdrop-blur-md" onClick={() => setIsModalOpen(false)}></div>
+          <div className="bg-white rounded-[2.5rem] w-full max-w-lg p-10 shadow-2xl relative z-10 animate-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-center mb-8">
+              <h3 className="text-3xl font-black text-blue-900">新項目登記</h3>
+              <button onClick={() => setIsModalOpen(false)} className="text-gray-300 hover:text-gray-900 transition-colors">
+                <X size={32} />
+              </button>
+            </div>
+            <form onSubmit={handleAddCollection} className="space-y-6">
+              <div>
+                <label className="text-xs font-black text-gray-400 uppercase tracking-widest block mb-2">物件名稱</label>
+                <input 
+                  type="text" required
+                  className="w-full px-5 py-4 rounded-2xl bg-gray-50 border-none focus:ring-2 focus:ring-blue-600 outline-none font-bold"
+                  value={newItem.name}
+                  onChange={(e) => setNewItem({...newItem, name: e.target.value})}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-black text-gray-400 uppercase tracking-widest block mb-2">物件類別</label>
+                  <input 
+                    type="text" required
+                    className="w-full px-5 py-4 rounded-2xl bg-gray-50 border-none focus:ring-2 focus:ring-blue-600 outline-none font-bold"
+                    value={newItem.category}
+                    onChange={(e) => setNewItem({...newItem, category: e.target.value})}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-black text-gray-400 uppercase tracking-widest block mb-2">購入價值 ($)</label>
+                  <input 
+                    type="number" required
+                    className="w-full px-5 py-4 rounded-2xl bg-gray-50 border-none focus:ring-2 focus:ring-blue-600 outline-none font-bold"
+                    value={newItem.price}
+                    onChange={(e) => setNewItem({...newItem, price: e.target.value})}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs font-black text-gray-400 uppercase tracking-widest block mb-2">上傳圖片 (Base64)</label>
+                <div className="relative border-2 border-dashed border-gray-200 rounded-2xl p-4 flex flex-col items-center justify-center">
+                  {newItem.imgBase64 ? (
+                    <img src={newItem.imgBase64} className="h-32 rounded-lg mb-2" alt="preview" />
+                  ) : (
+                    <ImageIcon size={32} className="text-gray-300 mb-2" />
+                  )}
+                  <input 
+                    type="file" accept="image/*"
+                    onChange={handleImageChange}
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                  />
+                  <p className="text-xs text-gray-400 font-bold">{newItem.imgBase64 ? '點擊更換圖片' : '拖曳或點擊上傳圖片'}</p>
+                </div>
+              </div>
+              <div className="flex items-center justify-between p-4 bg-gray-50 rounded-2xl">
+                <label className="text-sm font-bold text-gray-600">個人評分</label>
+                <div className="flex gap-2">
+                  {[1,2,3,4,5].map(star => (
+                    <button 
+                      key={star} type="button"
+                      onClick={() => setNewItem({...newItem, rating: star})}
+                    >
+                      <Star size={24} className={`${star <= newItem.rating ? 'fill-amber-400 text-amber-400' : 'text-gray-200'}`} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button 
+                type="submit"
+                className="w-full bg-blue-600 text-white py-5 rounded-2xl font-black text-lg hover:bg-blue-700 transition-all shadow-xl shadow-blue-100 mt-4"
+              >
+                封存至雲端
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;
